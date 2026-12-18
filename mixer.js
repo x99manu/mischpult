@@ -1,10 +1,10 @@
 // Der Mixer: mehrere Playlists zu einer gemischten Playlist zusammenführen
 import {
-  getPlaylists, getSources, loadSources, getRecent, createPlaylist, setDetails, replaceItems,
+  getPlaylists, getSources, loadSources, getRecent, createPlaylist, setDetails, replaceItems, invalidatePlaylists,
   unfollowPlaylist, songKey, MIX_TAG,
 } from './data.js';
-import { h, clear, card, field, toast, showError, confirmDialog, progress, shuffle, sourcePicker, fmtLong, trackRow } from './ui.js';
-import { play, playlistUrl } from './player.js';
+import { h, clear, card, field, toast, showError, confirmDialog, prompt, modal, progress, shuffle, sourcePicker, segmented, fmtLong, trackRow } from './ui.js';
+import { play, chooseDevice, playlistUrl } from './player.js';
 
 const PREFIX = '🔀 ';
 const QUICK_NAME = '🔀 Schnellmix';
@@ -177,204 +177,204 @@ export async function runMix({ cfg, name, playlistId, description }, prog) {
 }
 
 // ---------- Seite ----------
-let rootEl;
+let editing = null; // gespeicherter Mix, der gerade bearbeitet wird
+const DRAFT_KEY = 'mp_draft';
+const loadDraft = () => { try { return JSON.parse(localStorage.getItem(DRAFT_KEY)); } catch { return null; } };
+
 export async function render(root) {
-  rootEl = root;
-  const pls = await getPlaylists();
-  const sources = await getSources();
+  const [pls, sources] = await Promise.all([getPlaylists(), getSources()]);
   const names = new Map(sources.map(s => [s.id, s.name]));
   const mixes = collectMixes(pls);
-  const status = h('div');
+  if (editing && !mixes.some(m => m.playlistId === editing.playlistId)) editing = null;
+  const cfg = { ...DEFAULTS, ...(editing ? editing.config : loadDraft() || {}) };
+  const status = h('div', { class: 'status' });
 
-  const list = mixes.map(m => {
-    const c = m.config;
-    const badges = [];
-    if (c) {
-      if (c.custom) badges.push('Gewichtet');
-      if (c.gap) badges.push('Künstler verteilt');
-      if (c.recent) badges.push(`ohne letzte ${c.recent} Std`);
-      if (c.limitType === 'songs') badges.push(`${c.limit} Songs`);
-      if (c.limitType === 'minutes') badges.push(`${c.limit} Min`);
-      if (c.yearFrom || c.yearTo) badges.push(`${c.yearFrom || '…'}–${c.yearTo || '…'}`);
-    }
-    const srcText = c
-      ? c.sources.map(s => (names.get(s.id) || '(entfernt)') + (c.custom ? ` ${s.w}` : '')).join(' · ')
-      : 'Einstellungen nicht lesbar. Bitte einmal bearbeiten und speichern.';
-    return card(h('div', { class: 'mixcard' },
+  // --- gespeicherte Mixe ---
+  const srcText = c => {
+    if (!c) return 'Einstellungen fehlen. Bitte bearbeiten.';
+    const n = c.sources.map(s => names.get(s.id)).filter(Boolean);
+    return n.length > 3 ? `${n.slice(0, 3).join(', ')} +${n.length - 3}` : n.join(', ') || 'Keine Playlists mehr vorhanden';
+  };
+  const mixList = mixes.length ? h('section', null,
+    h('h2', null, 'Deine Mixe'),
+    h('div', { class: 'mixgrid' }, mixes.map(m => h('div', { class: 'mixcard' + (editing?.playlistId === m.playlistId ? ' editing' : '') },
+      h('div', { class: 'title ellipsis' }, m.name),
+      h('div', { class: 'muted small ellipsis' }, srcText(m.config)),
       h('div', { class: 'row nowrap' },
-        h('div', { class: 'grow' }, h('div', { class: 'title' }, PREFIX + m.name), h('div', { class: 'muted small' }, srcText))),
-      badges.length ? h('div', null, badges.map(b => h('span', { class: 'badge' }, b))) : null,
-      h('div', { class: 'actions' },
-        h('button', { class: 'btn primary', disabled: !c, onclick: () => go(m, true, status) }, '▶ Neu mischen & abspielen'),
-        h('button', { class: 'btn', disabled: !c, onclick: () => go(m, false, status) }, '🔀 Nur neu mischen'),
-        h('button', { class: 'btn', onclick: () => editor(m, sources) }, '✏️ Bearbeiten'),
-        h('a', { class: 'btn ghost', href: playlistUrl(m.playlistId), target: '_blank', rel: 'noopener' }, 'In Spotify'))));
-  });
+        h('button', { class: 'btn primary grow', disabled: !m.config, onclick: () => go({ cfg: m.config, name: PREFIX + m.name, playlistId: m.playlistId }, status) }, '▶ Abspielen'),
+        h('button', { class: 'btn icon', title: 'Bearbeiten', onclick: () => { editing = m; render(root).then(() => root.querySelector('.builder')?.scrollIntoView({ behavior: 'smooth' })); } }, '✏️')))))) : null;
 
-  clear(root,
-    h('div', { class: 'row', style: { marginBottom: '14px' } },
-      h('h2', { class: 'grow', style: { margin: 0 } }, 'Deine Mixe'),
-      h('button', { class: 'btn', onclick: () => editor(null, sources, true) }, '⚡ Schnellmix'),
-      h('button', { class: 'btn primary', onclick: () => editor(null, sources) }, '+ Neuer Mix')),
-    status,
-    mixes.length ? list : card(
-      h('h3', null, 'Noch keine Mixe'),
-      h('p', { class: 'muted' }, 'Ein Mix ist eine Auswahl deiner Playlists, zum Beispiel „Gym“ oder „Autofahrt“. Jeder Mix wird als eigene private Playlist in Spotify gespeichert. Mit „Neu mischen“ wird sie jedes Mal frisch gemischt, auf dem Handy genauso wie am Mac.'),
-      h('button', { class: 'btn primary', onclick: () => editor(null, sources) }, 'Ersten Mix anlegen')),
-    h('p', { class: 'muted small' }, 'Tipp: Die Mix-Einstellungen stehen in der Beschreibung der jeweiligen Playlist. Dadurch sind sie auf allen Geräten gleich, auf denen du dich hier anmeldest.'));
-  return status;
-}
-
-async function go(m, andPlay, status) {
-  const prog = progress();
-  clear(status, card(h('h3', null, PREFIX + m.name), prog.el));
-  status.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  try {
-    const res = await runMix({ cfg: m.config, name: PREFIX + m.name, playlistId: m.playlistId, description: encodeConfig(m.config) }, prog);
-    resultCard(status, PREFIX + m.name, res, andPlay);
-  } catch (e) {
-    clear(status);
-    showError(e);
-  }
-}
-
-async function resultCard(status, name, res, andPlay) {
-  const dur = res.tracks.reduce((s, t) => s + t.dur, 0);
-  const notes = [];
-  if (res.stats.removedDupes) notes.push(`${res.stats.removedDupes} doppelte Songs übersprungen`);
-  if (res.stats.removedRecent) notes.push(`${res.stats.removedRecent} kürzlich gehörte ausgelassen`);
-  if (res.stats.limitedBy) notes.push(`Länge begrenzt durch „${res.stats.limitedBy}“, damit die Gewichtung stimmt`);
-  if (res.missing) notes.push(`${res.missing} Playlist(s) nicht mehr in deiner Bibliothek`);
-  if (res.failed.length) notes.push(`Nicht lesbar: ${res.failed.join(', ')}`);
-  const url = playlistUrl(res.playlistId);
-  const playBtn = h('button', { class: 'btn primary', onclick: () => doPlay(false) }, '▶ Abspielen');
-  const devBtn = h('button', { class: 'btn', onclick: () => doPlay(true) }, '📱 Gerät wählen');
-  async function doPlay(ask) {
-    try {
-      const { chooseDevice } = await import('./player.js');
-      const dev = ask ? await chooseDevice({ ask: true, openUrl: url }) : null;
-      if (ask && !dev) return;
-      const d = await play({ context_uri: `spotify:playlist:${res.playlistId}` }, { device: dev, openUrl: url });
-      if (d) toast(`Läuft auf ${d.name} 🎶`, 'success');
-    } catch (e) { showError(e); }
-  }
-  clear(status, card(
-    h('h3', null, `${name} ist frisch gemischt ✅`),
-    h('p', null, `${res.tracks.length} Songs · ${fmtLong(dur)}`),
-    notes.length ? h('p', { class: 'muted small' }, notes.join(' · ')) : null,
-    h('div', { class: 'row' }, playBtn, devBtn, h('a', { class: 'btn ghost', href: url, target: '_blank', rel: 'noopener' }, 'In Spotify öffnen')),
-    h('details', { style: { marginTop: '12px' } }, h('summary', { class: 'muted small' }, 'Die ersten 30 Songs ansehen'),
-      h('div', { class: 'tracklist' }, res.tracks.slice(0, 30).map(t => trackRow(t))))));
-  if (andPlay) await doPlay(false);
-}
-
-// ---------- Editor ----------
-function editor(mix, sources, quick = false) {
-  const cfg = { ...DEFAULTS, ...(mix?.config || {}) };
-  const root = rootEl;
-  const nameIn = h('input', { type: 'text', value: mix?.name || '', placeholder: 'z. B. Gym, Autofahrt, Abendessen', maxlength: 60 });
-  const picker = sourcePicker(sources, { selected: cfg.sources, weights: cfg.custom });
-
-  const modeSel = h('select', { onchange: () => picker.setWeights(modeSel.value === 'custom') },
-    h('option', { value: 'natural', selected: !cfg.custom }, 'Alle Songs gleich wahrscheinlich'),
-    h('option', { value: 'custom', selected: cfg.custom }, 'Eigene Gewichtung je Playlist'));
-  const gap = h('input', { type: 'checkbox', checked: cfg.gap });
-  const dedupe = h('input', { type: 'checkbox', checked: cfg.dedupe });
-  const recent = h('select', null, [[0, 'Nein'], [3, 'Ja, letzte 3 Stunden'], [12, 'Ja, letzte 12 Stunden'], [24, 'Ja, letzte 24 Stunden']]
+  // --- Auswahl ---
+  const picker = sourcePicker(sources, { selected: cfg.sources, weights: cfg.custom, onChange: saveDraft });
+  const mode = segmented([{ value: false, label: '🎲 Alles zufällig' }, { value: true, label: '⚖️ Mit Anteilen' }], cfg.custom, v => { picker.setWeights(v); saveDraft(); });
+  const gap = h('input', { type: 'checkbox', checked: cfg.gap, onchange: saveDraft });
+  const dedupe = h('input', { type: 'checkbox', checked: cfg.dedupe, onchange: saveDraft });
+  const limitNum = h('input', { type: 'number', min: 1, max: 9500, value: cfg.limit, class: 'num', oninput: saveDraft });
+  const limitType = segmented([{ value: 'all', label: 'Alle Songs' }, { value: 'songs', label: 'Anzahl' }, { value: 'minutes', label: 'Minuten' }], cfg.limitType,
+    v => { limitNum.classList.toggle('hidden', v === 'all'); saveDraft(); });
+  limitNum.classList.toggle('hidden', cfg.limitType === 'all');
+  const recent = h('select', { onchange: saveDraft }, [[0, 'Nein'], [3, 'Letzte 3 Stunden'], [12, 'Letzte 12 Stunden'], [24, 'Letzte 24 Stunden']]
     .map(([v, l]) => h('option', { value: v, selected: cfg.recent === v }, l)));
-  const limitNum = h('input', { type: 'number', min: 1, max: 9500, value: cfg.limit, style: { width: '100px' } });
-  const limitType = h('select', { onchange: () => upd() },
-    h('option', { value: 'all', selected: cfg.limitType === 'all' }, 'Alle Songs'),
-    h('option', { value: 'songs', selected: cfg.limitType === 'songs' }, 'Anzahl Songs'),
-    h('option', { value: 'minutes', selected: cfg.limitType === 'minutes' }, 'Dauer in Minuten'));
-  const upd = () => { limitNum.classList.toggle('hidden', limitType.value === 'all'); };
-  upd();
-  const yFrom = h('input', { type: 'number', placeholder: 'von', min: 1900, max: 2100, value: cfg.yearFrom || '', style: { width: '100px' } });
-  const yTo = h('input', { type: 'number', placeholder: 'bis', min: 1900, max: 2100, value: cfg.yearTo || '', style: { width: '100px' } });
+  const yFrom = h('input', { type: 'number', placeholder: 'von', min: 1900, max: 2100, value: cfg.yearFrom || '', class: 'num', oninput: saveDraft });
+  const yTo = h('input', { type: 'number', placeholder: 'bis', min: 1900, max: 2100, value: cfg.yearTo || '', class: 'num', oninput: saveDraft });
 
-  const status = h('div');
-  const read = () => ({
-    sources: picker.get(),
-    custom: modeSel.value === 'custom',
-    gap: gap.checked,
-    dedupe: dedupe.checked,
-    recent: +recent.value,
-    limitType: limitType.value,
-    limit: Math.max(1, Math.min(9500, +limitNum.value || 100)),
-    yearFrom: +yFrom.value || null,
-    yearTo: +yTo.value || null,
-  });
+  function read() {
+    return {
+      sources: picker.get(),
+      custom: mode.get(),
+      gap: gap.checked,
+      dedupe: dedupe.checked,
+      recent: +recent.value,
+      limitType: limitType.get(),
+      limit: Math.max(1, Math.min(9500, +limitNum.value || 100)),
+      yearFrom: +yFrom.value || null,
+      yearTo: +yTo.value || null,
+    };
+  }
+  function saveDraft() { if (!editing) localStorage.setItem(DRAFT_KEY, JSON.stringify(read())); }
 
-  async function save(andRun, andPlay) {
+  const needSources = c => { if (c.sources.length) return true; toast('Wähle mindestens eine Playlist aus.', 'error'); return false; };
+
+  async function quickPlay() {
     const c = read();
-    if (!c.sources.length) return toast('Wähle mindestens eine Playlist aus.', 'error');
-    const prog = progress();
+    if (!needSources(c)) return;
+    const existing = (await getPlaylists()).find(p => p.own && p.name === QUICK_NAME)?.id;
+    go({ cfg: c, name: QUICK_NAME, playlistId: existing, description: `Mischpult-Schnellmix · ${MIX_TAG}quick` }, status);
+  }
+
+  async function saveMix(andPlay) {
+    const c = read();
+    if (!needSources(c)) return;
+    let name = editing?.name;
+    if (!editing) {
+      name = await prompt('Mix speichern', 'Wie soll der Mix heißen?', '');
+      if (!name) return;
+    }
     try {
-      if (quick) {
-        clear(status, card(prog.el));
-        const existing = (await getPlaylists()).find(p => p.own && p.name === QUICK_NAME)?.id;
-        const res = await runMix({ cfg: c, name: QUICK_NAME, playlistId: existing || localStorage.getItem('mp_quick'), description: `Mischpult-Schnellmix · ${MIX_TAG}quick` }, prog);
-        localStorage.setItem('mp_quick', res.playlistId);
-        return resultCard(status, QUICK_NAME, res, andPlay);
-      }
-      const name = nameIn.value.trim();
-      if (!name) return toast('Gib dem Mix einen Namen.', 'error');
       let desc = encodeConfig(c);
       let local = false;
       if (desc.length > 300) { desc = `Mischpult-Mix · ${MIX_TAG}local`; local = true; }
-      let id = mix?.playlistId;
+      let id = editing?.playlistId;
       if (id) await setDetails(id, { name: PREFIX + name, description: desc });
       else id = (await createPlaylist(PREFIX + name, desc)).id;
       saveLocal(id, local ? c : null);
-      if (local) toast('Sehr viele Playlists: Die Einstellungen werden nur auf diesem Gerät gespeichert.', 'info');
-      const m = { playlistId: id, name, config: c };
-      if (andRun) {
-        clear(status, card(prog.el));
-        const res = await runMix({ cfg: c, name: PREFIX + name, playlistId: id, description: desc }, prog);
-        const st = await render(root);
-        return resultCard(st, PREFIX + name, res, andPlay);
-      }
-      toast('Mix gespeichert', 'success');
-      render(root);
-      return m;
-    } catch (e) { clear(status); showError(e); }
+      if (local) toast('Sehr viele Playlists: Die Einstellungen werden nur auf diesem Gerät gespeichert.');
+      invalidatePlaylists();
+      editing = null;
+      const st = await render(root);
+      toast(`„${name}“ gespeichert`, 'success');
+      if (andPlay) go({ cfg: c, name: PREFIX + name, playlistId: id }, st);
+    } catch (e) { showError(e); }
   }
 
-  async function del() {
-    if (!await confirmDialog('Mix löschen?', `„${PREFIX}${mix.name}“ wird aus deiner Spotify-Bibliothek entfernt. Deine anderen Playlists bleiben unverändert.`, 'Löschen', true)) return;
+  async function renameMix() {
+    const name = await prompt('Mix umbenennen', 'Neuer Name', editing.name);
+    if (!name) return;
     try {
-      await unfollowPlaylist(mix.playlistId);
-      saveLocal(mix.playlistId, null);
+      await setDetails(editing.playlistId, { name: PREFIX + name });
+      invalidatePlaylists();
+      editing = { ...editing, name };
+      render(root);
+    } catch (e) { showError(e); }
+  }
+
+  async function deleteMix() {
+    if (!await confirmDialog('Mix löschen?', `„${PREFIX}${editing.name}“ wird aus deiner Spotify-Bibliothek entfernt. Deine anderen Playlists bleiben unverändert.`, 'Löschen', true)) return;
+    try {
+      await unfollowPlaylist(editing.playlistId);
+      saveLocal(editing.playlistId, null);
+      editing = null;
       toast('Mix gelöscht');
       render(root);
-    } catch (e) {
+    } catch {
       showError(new Error('Löschen hat nicht geklappt. Du kannst die Playlist in der Spotify-App entfernen.'));
     }
   }
 
-  clear(root,
-    h('div', { class: 'row', style: { marginBottom: '14px' } },
-      h('button', { class: 'btn ghost', onclick: () => render(root) }, '← Zurück'),
-      h('h2', { class: 'grow', style: { margin: 0 } }, quick ? 'Schnellmix' : mix ? 'Mix bearbeiten' : 'Neuer Mix')),
-    quick ? h('p', { class: 'muted' }, `Einmal mischen, ohne zu speichern. Das Ergebnis landet in der Playlist „${QUICK_NAME}“ und wird beim nächsten Schnellmix überschrieben.`) : null,
-    card(
-      quick ? null : field('Name', nameIn),
-      h('div', { class: 'field' }, h('span', null, 'Welche Playlists sollen rein?'), picker.el)),
-    card(
-      h('h3', null, 'Optionen'),
-      h('div', { class: 'grid2' },
-        field('Mischart', modeSel, 'Bei eigener Gewichtung bestimmst du mit den Reglern, wie viel Prozent aus jeder Playlist kommen.'),
-        field('Kürzlich gehörte Songs auslassen?', recent, 'Spotify liefert dafür nur deine letzten 50 Songs.'),
-        h('div', { class: 'field' }, h('span', null, 'Länge'), h('div', { class: 'row' }, limitType, limitNum)),
-        h('div', { class: 'field' }, h('span', null, 'Erscheinungsjahr (optional)'), h('div', { class: 'row' }, yFrom, '–', yTo))),
+  const optionsSummary = () => {
+    const c = read();
+    const bits = [];
+    if (c.custom) bits.push('mit Anteilen');
+    if (c.limitType === 'songs') bits.push(`${c.limit} Songs`);
+    if (c.limitType === 'minutes') bits.push(`${c.limit} Min`);
+    if (c.recent) bits.push(`ohne letzte ${c.recent} Std`);
+    if (c.yearFrom || c.yearTo) bits.push(`${c.yearFrom || '…'}–${c.yearTo || '…'}`);
+    return bits.length ? bits.join(' · ') : 'Künstler verteilt, keine Doppelten';
+  };
+  const summaryText = h('span', { class: 'muted small' }, optionsSummary());
+  const options = h('details', { class: 'options', ontoggle: () => { summaryText.textContent = optionsSummary(); } },
+    h('summary', null, '⚙️ Weitere Optionen ', summaryText),
+    h('div', { class: 'stack', style: { marginTop: '14px' } },
+      field('Mischart', mode.el, 'Mit Anteilen bestimmst du per Regler, wie viel aus jeder Playlist kommt.'),
+      h('div', { class: 'field' }, h('span', null, 'Länge'), h('div', { class: 'row' }, limitType.el, limitNum)),
+      field('Kürzlich gehörte Songs auslassen', recent, 'Spotify kennt dafür nur deine letzten 50 Songs.'),
+      h('div', { class: 'field' }, h('span', null, 'Nur Songs aus den Jahren (optional)'), h('div', { class: 'row' }, yFrom, '–', yTo)),
       h('label', { class: 'check' }, gap, 'Denselben Künstler nicht direkt hintereinander'),
-      h('label', { class: 'check' }, dedupe, 'Gleiche Songs in anderen Versionen nur einmal (z. B. Remaster)')),
-    status,
-    h('div', { class: 'row' },
-      quick
-        ? h('button', { class: 'btn primary big', onclick: () => save(true, true) }, '▶ Mischen & abspielen')
-        : [h('button', { class: 'btn primary big', onclick: () => save(true, true) }, '▶ Speichern & abspielen'),
-          h('button', { class: 'btn', onclick: () => save(false) }, 'Nur speichern')],
-      quick ? h('button', { class: 'btn', onclick: () => save(true, false) }, 'Nur mischen') : null,
-      mix ? h('button', { class: 'btn danger', onclick: del }, 'Mix löschen') : null));
+      h('label', { class: 'check' }, dedupe, 'Gleiche Songs in anderen Versionen nur einmal (z. B. Remaster)')));
+  options.addEventListener('change', () => { summaryText.textContent = optionsSummary(); });
+  options.addEventListener('click', () => setTimeout(() => { summaryText.textContent = optionsSummary(); }, 0));
+
+  const actions = editing
+    ? h('div', { class: 'row' },
+      h('button', { class: 'btn primary big', onclick: () => saveMix(true) }, '💾 Speichern & abspielen'),
+      h('button', { class: 'btn', onclick: () => saveMix(false) }, 'Nur speichern'),
+      h('button', { class: 'btn ghost', onclick: () => { editing = null; render(root); } }, 'Abbrechen'))
+    : h('div', { class: 'row' },
+      h('button', { class: 'btn primary big', onclick: quickPlay }, '▶ Mischen & abspielen'),
+      h('button', { class: 'btn', onclick: () => saveMix(false) }, '💾 Als Mix speichern'));
+
+  const builder = h('section', { class: 'builder card' + (editing ? ' editing' : '') },
+    editing
+      ? h('div', { class: 'row', style: { marginBottom: '10px' } },
+        h('h2', { class: 'grow', style: { margin: 0 } }, `✏️ ${editing.name} bearbeiten`),
+        h('button', { class: 'btn small', onclick: renameMix }, 'Umbenennen'),
+        h('button', { class: 'btn small danger', onclick: deleteMix }, 'Löschen'))
+      : h('div', null,
+        h('h2', null, mixes.length ? 'Neu mischen' : 'Playlists mischen'),
+        h('p', { class: 'muted small' }, 'Tippe die Playlists an, die zusammen gemischt werden sollen.')),
+    picker.el,
+    options,
+    actions);
+
+  clear(root, mixList, builder, status);
+  return status;
+}
+
+async function go({ cfg, name, playlistId, description }, status) {
+  const prog = progress();
+  clear(status, card(h('h3', null, name), prog.el));
+  status.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  try {
+    const res = await runMix({ cfg, name, playlistId, description: description || encodeConfig(cfg) }, prog);
+    const url = playlistUrl(res.playlistId);
+    const dur = res.tracks.reduce((s, t) => s + t.dur, 0);
+    const playing = h('p', { class: 'muted' }, 'Starte Wiedergabe…');
+    const notes = [];
+    if (res.stats.removedDupes) notes.push(`${res.stats.removedDupes} Doppelte übersprungen`);
+    if (res.stats.removedRecent) notes.push(`${res.stats.removedRecent} kürzlich gehörte ausgelassen`);
+    if (res.stats.limitedBy) notes.push(`Länge begrenzt durch „${res.stats.limitedBy}“, damit die Anteile stimmen`);
+    if (res.failed.length) notes.push(`Nicht lesbar: ${res.failed.join(', ')}`);
+    const startOn = async ask => {
+      try {
+        const dev = ask ? await chooseDevice({ ask: true, openUrl: url }) : null;
+        if (ask && !dev) return;
+        const d = await play({ context_uri: `spotify:playlist:${res.playlistId}` }, { device: dev, openUrl: url });
+        playing.textContent = d ? `🎶 Läuft auf ${d.name}` : 'Nicht gestartet. Öffne Spotify oder tippe auf „In Spotify öffnen“.';
+      } catch (e) { playing.textContent = ''; showError(e); }
+    };
+    clear(status, card(
+      h('h3', null, `✅ ${name}`),
+      h('p', null, `${res.tracks.length} Songs · ${fmtLong(dur)}`),
+      playing,
+      notes.length ? h('p', { class: 'muted small' }, notes.join(' · ')) : null,
+      h('div', { class: 'row' },
+        h('button', { class: 'btn', onclick: () => startOn(true) }, '📱 Anderes Gerät'),
+        h('a', { class: 'btn ghost', href: url, target: '_blank', rel: 'noopener' }, 'In Spotify öffnen')),
+      h('details', { style: { marginTop: '12px' } }, h('summary', { class: 'muted small' }, 'Erste 30 Songs ansehen'),
+        h('div', { class: 'tracklist' }, res.tracks.slice(0, 30).map(t => trackRow(t))))));
+    await startOn(false);
+  } catch (e) {
+    clear(status);
+    showError(e);
+  }
 }

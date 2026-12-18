@@ -1,69 +1,59 @@
 # Mischpult – Anleitung
 
-Mischpult ist eine Web-App für den Browser am Mac und am Handy. Sie hat keinen eigenen Server: Deine Daten gehen nur zwischen deinem Gerät und Spotify hin und her.
+Adresse: **https://x99manu.github.io/mischpult/**
 
-## 1. Spotify-App anlegen (einmalig, ca. 3 Minuten)
+## Auf dem iPhone anmelden
 
-1. Öffne https://developer.spotify.com/dashboard und melde dich mit deinem Spotify-Konto an.
-2. Klicke **Create app**:
-   - App name: `Mischpult` (beliebig)
-   - App description: beliebig
-   - **Redirect URIs**: die Adresse, unter der Mischpult läuft. Am besten beide eintragen:
-     - `http://127.0.0.1:8888/` (zum Testen am Mac)
-     - deine Online-Adresse aus Schritt 3, z. B. `https://deinname.github.io/mischpult/`
-   - Bei „Which API/SDKs are you planning to use?“: **Web API** anhaken.
-3. Speichern und die **Client ID** kopieren. Das Client Secret brauchst du nicht.
+Eine Client ID musst du nicht mehr eingeben. Sie ist fest in der App hinterlegt.
 
-> Spotify erlaubt eigene Apps nur mit **Spotify Premium**. Du kannst bis zu 5 weitere Personen unter „User Management“ eintragen.
+1. Öffne in **Safari** die Adresse https://x99manu.github.io/mischpult/
+2. Tippe auf **„Mit Spotify anmelden“**.
+3. Melde dich bei Spotify an, mit demselben Konto wie am Mac.
+4. Tippe auf **„Stimme zu“**. Du landest automatisch wieder in Mischpult.
+5. Optional: Tippe in Safari auf **Teilen** (Quadrat mit Pfeil) → **„Zum Home-Bildschirm“**. Dann hast du ein App-Symbol.
 
-## 2. Am Mac starten
+Die Anmeldung bleibt gespeichert. Musst du dich doch neu anmelden, tippst du wieder auf „Mit Spotify anmelden“.
 
-Im Ordner `mischpult` im Terminal:
+Wichtig: Damit Mischpult etwas abspielen kann, muss die Spotify-App einmal geöffnet sein und kurz etwas abgespielt haben.
 
-```bash
-python3 -m http.server 8888 --bind 127.0.0.1
-```
+## Song-Quiz
 
-Dann http://127.0.0.1:8888/ öffnen, die Client ID eintragen und auf „Mit Spotify verbinden“ klicken.
+- **Wie viel hörst du?** Leicht 15 Sek., Normal 8, Schwer 4, Extrem 2, Wahnsinn 1 Sekunde.
+- **Was wird gefragt?** Titel, Künstler, Erscheinungsjahr oder gemischt.
+- **Spielmodus:**
+  - Klassisch: feste Rundenzahl.
+  - Survival: 3 Leben, es geht weiter bis zum dritten Fehler.
+  - Zeitdruck: Countdown pro Antwort.
+- **Spieler:** Namen hinzufügen, dann wird reihum geraten. Am Ende gibt es eine Rangliste.
+- **Mehr Optionen:**
+  - Selbst eintippen statt 4 Antworten (doppelte Punkte, kleine Tippfehler sind erlaubt).
+  - Nur das Intro statt irgendeiner Stelle im Song.
+- **Punkte:** Schwierigkeit und Tempo zählen, Serien geben Bonus. „Nochmal“ kostet 15 %, „Länger“ 25 %.
+- **Am Ende:** Songs, die du nicht erkannt hast, als Playlist „🎯 Quiz: Zum Nachhören“ speichern.
+- **Am Mac per Tastatur:** 1–4 antworten, R nochmal hören, Enter weiter.
 
-## 3. Aufs Handy bringen (kostenlos)
+Tipps:
+- Spiel auf einem Lautsprecher oder leg das Handy umgedreht hin, sonst zeigt Spotify den Titel an.
+- Für Extrem und Wahnsinn in Spotify unter Einstellungen → Wiedergabe „Crossfade“ ausschalten.
 
-Damit Mischpult auch unterwegs läuft, braucht es eine HTTPS-Adresse. Zwei einfache Wege:
+## Mixer
 
-**GitHub Pages**
-1. Neues öffentliches Repository `mischpult` auf github.com anlegen.
-2. Den Inhalt dieses Ordners hochladen (Add file → Upload files).
-3. Settings → Pages → Branch `main`, Ordner `/ (root)` → Save.
-4. Nach etwa einer Minute läuft die App unter `https://DEINNAME.github.io/mischpult/`.
+1. Tippe die Playlists an, die zusammen gemischt werden sollen. Oben siehst du deine Auswahl.
+2. **▶ Mischen & abspielen**: Mischt alles neu in die Playlist „🔀 Schnellmix“ und startet sie.
+3. **💾 Als Mix speichern**: Speichert die Auswahl unter einem Namen, z. B. „Gym“ oder „Autofahrt“. Dein Mix erscheint dann oben unter „Deine Mixe“. Ein Tipp auf „▶ Abspielen“ mischt ihn jedes Mal frisch.
+4. **✏️** bei einem Mix: Auswahl ändern, umbenennen oder löschen.
 
-**Netlify Drop**
-1. https://app.netlify.com/drop öffnen und den Ordner `mischpult` hineinziehen.
-2. Die angezeigte Adresse (z. B. `https://xyz.netlify.app/`) verwenden.
+Unter „⚙️ Weitere Optionen“ findest du:
+- Anteile je Playlist in Prozent
+- Länge in Songs oder Minuten
+- Kürzlich gehörte Songs auslassen
+- Nur Songs aus bestimmten Jahren
 
-Danach diese Adresse in der Spotify-App als Redirect URI ergänzen (Schritt 1.2). Der Schrägstrich am Ende muss genau übereinstimmen.
+Gespeicherte Mixe sind Playlists in deinem Spotify-Konto. Deshalb siehst du sie am Mac und am iPhone gleich.
 
-Am iPhone: Adresse in Safari öffnen → Teilen → **Zum Home-Bildschirm**. Dann startet Mischpult wie eine App.
+## Wenn etwas nicht klappt
 
-## Was die App kann
-
-| Bereich | Funktionen |
-|---|---|
-| 🔀 Mixer | Mehrere Playlists zu einer Mix-Playlist mischen; Gewichtung in Prozent; denselben Künstler nicht direkt hintereinander; doppelte Songs und Versionen nur einmal; kürzlich gehörte Songs auslassen; Länge in Songs oder Minuten; Filter nach Erscheinungsjahr; beliebig viele gespeicherte Mixe (z. B. „Gym“, „Autofahrt“), auf allen Geräten gleich; Schnellmix ohne Speichern |
-| ✨ Entdecken | Zeitmix (genau X Minuten), Vergessene Schätze, Zeitreise nach Erscheinungsjahr und Jahrzehnt, Neuerscheinungen deiner Künstler |
-| 📊 Stats | Hör-Persönlichkeit je Zeitraum und Entwicklung, Top-Künstler, Top-Songs (als Playlist speicherbar), „Deine Jahre“ nach Like-Datum, Playlist-Analyse mit Überschneidungen |
-| 🎉 Spaß | Song-Quiz (Titel oder Künstler, mit 4 Antworten), Party-Modus mit Wunschliste und Warteschlange, Sleep-Timer mit Ausblenden |
-| 🧹 Aufräumen | Duplikate finden und entfernen, nicht verfügbare Songs finden und entfernen |
-
-## Wie die Mixe gespeichert werden
-
-Jeder Mix ist eine private Playlist namens „🔀 Name“ in deinem Spotify-Konto. Die Einstellungen stehen in ihrer Beschreibung, zum Beispiel `mixify:c_g_d:…`. Deshalb sieht jedes Gerät, auf dem du Mischpult öffnest, dieselben Mixe. Ändere diese Beschreibung nicht von Hand.
-
-„Neu mischen“ ersetzt den Inhalt dieser Playlist. Abgespielt wird sie mit ausgeschaltetem Spotify-Shuffle, damit deine Reihenfolge erhalten bleibt (Künstler verteilt, Gewichtung).
-
-## Grenzen der Spotify-API
-
-- Wiedergabe steuern (Abspielen, Quiz, Party, Sleep-Timer) geht nur mit Premium und einem offenen Spotify-Gerät.
-- „Zuletzt gehört“ liefert Spotify nur für die letzten 50 Songs.
-- Tempo/BPM, Stimmung und Popularität stellt Spotify für eigene Apps nicht mehr bereit.
-- Den Sleep-Timer und den Party-Modus musst du geöffnet lassen. iPhones erlauben oft keine Lautstärkeregelung von außen. Dann stoppt der Sleep-Timer nur, ohne auszublenden.
-- „Lieblingssongs“ kann Mischpult lesen, aber in den Aufräum-Tools nur Playlists bearbeiten.
+- **„Spotify ist gerade nicht offen“**: Spotify-App öffnen, kurz etwas abspielen, nochmal versuchen.
+- **„Dafür brauchst du Spotify Premium“**: Abspielen und das Quiz funktionieren nur mit Premium.
+- **Anmeldung klappt nicht**: Oben rechts auf dein Profilbild → „Abmelden“, dann neu anmelden.
+- Spotify-App-Einstellungen: https://developer.spotify.com/dashboard → App „Mischpult“. Die Client ID ist dort `589e4d60ef98442081197f0c59744980`.

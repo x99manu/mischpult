@@ -35,24 +35,37 @@ export function showError(e) {
   console.error(e);
   let msg = e?.message || String(e);
   if (e?.status === 403 && /premium/i.test(msg + (e.reason || ''))) msg = 'Dafür brauchst du Spotify Premium.';
+  if (e?.status === 404 && /device/i.test(msg)) msg = 'Kein aktives Spotify-Gerät. Öffne Spotify und spiel kurz etwas ab.';
   toast(msg, 'error');
 }
 
-export function modal(title, body, actions = [{ label: 'OK', primary: true }]) {
+// actions: [{label, value, primary, danger}] – Rückgabe: value der gewählten Aktion, null bei Klick daneben
+export function modal(title, body, actions = [{ label: 'OK', value: true, primary: true }]) {
   return new Promise((resolve) => {
-    const close = v => { back.remove(); resolve(v); };
+    const close = v => { back.remove(); document.removeEventListener('keydown', onKey); resolve(v); };
+    const onKey = e => { if (e.key === 'Escape') close(null); };
+    document.addEventListener('keydown', onKey);
     const back = h('div', { class: 'modal-back', onclick: e => { if (e.target === back) close(null); } },
       h('div', { class: 'modal' },
         h('h3', null, title),
         h('div', { class: 'modal-body' }, body),
-        h('div', { class: 'row end' }, actions.map(a =>
-          h('button', { class: a.primary ? 'btn primary' : a.danger ? 'btn danger' : 'btn', onclick: () => close(a.value ?? a.label) }, a.label)))));
+        h('div', { class: 'modal-actions' }, actions.map(a =>
+          h('button', { class: a.primary ? 'btn primary' : a.danger ? 'btn danger' : 'btn', onclick: () => close('value' in a ? a.value : a.label) }, a.label)))));
     document.body.append(back);
   });
 }
 export const confirmDialog = (title, text, okLabel = 'Ja', danger = false) =>
   modal(title, h('p', null, text), [{ label: 'Abbrechen', value: false }, { label: okLabel, value: true, primary: !danger, danger }])
     .then(v => v === true);
+
+export function prompt(title, label, value = '') {
+  const input = h('input', { type: 'text', value, maxlength: 60, style: { width: '100%' } });
+  setTimeout(() => input.focus(), 50);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') input.closest('.modal').querySelector('.btn.primary').click(); });
+  return modal(title, h('label', { class: 'field' }, h('span', null, label), input),
+    [{ label: 'Abbrechen', value: null }, { label: 'Speichern', value: 'ok', primary: true }])
+    .then(v => (v === 'ok' ? input.value.trim() : null));
+}
 
 export function progress() {
   const label = h('div', { class: 'muted small' });
@@ -72,8 +85,7 @@ export const fmtDur = ms => { const s = Math.round(ms / 1000); return `${Math.fl
 export function fmtLong(ms) {
   const m = Math.round(ms / 60000);
   if (m < 60) return `${m} Min`;
-  const hrs = Math.floor(m / 60);
-  return `${hrs} Std ${m % 60} Min`;
+  return `${Math.floor(m / 60)} Std ${m % 60} Min`;
 }
 export const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 
@@ -101,86 +113,77 @@ export function trackRow(t, extra) {
     extra || h('span', { class: 'muted small' }, fmtDur(t.dur)));
 }
 
-// Segment-Reiter innerhalb einer Seite
-export function tabs(container, items, startId) {
-  const bar = h('div', { class: 'tabs' });
-  const body = h('div');
-  const show = (id) => {
-    for (const b of bar.children) b.classList.toggle('active', b.dataset.id === id);
-    clear(body);
-    const it = items.find(i => i.id === id);
-    sessionStorage.setItem('tab:' + items[0].id, id);
-    Promise.resolve(it.render(body)).catch(showError);
-  };
-  for (const it of items) bar.append(h('button', { 'data-id': it.id, onclick: () => show(it.id) }, it.label));
-  clear(container, bar, body);
-  show(sessionStorage.getItem('tab:' + items[0].id) || startId || items[0].id);
+// Segmentierte Auswahl: [{value,label,sub}] → {el, get, set}
+export function segmented(options, value, onChange) {
+  let current = value;
+  const el = h('div', { class: 'seg' });
+  const draw = () => clear(el, options.map(o => h('button', {
+    type: 'button',
+    class: o.value === current ? 'on' : '',
+    disabled: !!o.disabled,
+    onclick: () => { current = o.value; draw(); onChange?.(current); },
+  }, h('span', null, o.label), o.sub ? h('small', null, o.sub) : null)));
+  draw();
+  return { el, get: () => current, set: v => { current = v; draw(); } };
 }
 
-// Auswahl von Playlists, optional mit Gewichtung
-export function sourcePicker(sources, { selected = [], weights = false, onChange, placeholder = 'Playlists durchsuchen…' } = {}) {
-  const sel = new Map(selected.map(s => [s.id, s.w ?? 50]));
+// Playlist-Auswahl: Liste bleibt stabil (springt nicht), Auswahl oben als Chips, optional Gewichtung
+export function sourcePicker(sources, { selected = [], weights = false, onChange } = {}) {
+  const sel = new Map(selected.filter(s => sources.some(x => x.id === s.id)).map(s => [s.id, s.w ?? 50]));
   let showWeights = weights;
+  const byId = new Map(sources.map(s => [s.id, s]));
+  const chips = h('div', { class: 'chips' });
   const list = h('div', { class: 'picker-list' });
-  const search = h('input', { type: 'search', placeholder, oninput: () => render() });
-  const count = h('span', { class: 'muted small' });
-  const changed = () => { count.textContent = `${sel.size} ausgewählt`; onChange?.(); };
+  const search = h('input', { type: 'search', placeholder: '🔍 Playlist suchen…', oninput: () => drawList() });
 
-  function render() {
+  const changed = () => { drawChips(); onChange?.(); };
+  const toggle = (id, on) => { if (on) sel.set(id, sel.get(id) ?? 50); else sel.delete(id); };
+
+  function drawChips() {
+    if (!sel.size) return clear(chips, h('span', { class: 'muted small' }, 'Noch nichts ausgewählt. Tippe unten auf Playlists.'));
+    const total = [...sel.values()].reduce((a, b) => a + b, 0) || 1;
+    clear(chips,
+      [...sel.keys()].map(id => h('span', { class: 'chip' },
+        byId.get(id)?.name || '?',
+        showWeights ? h('b', null, ` ${pct(sel.get(id), total)} %`) : null,
+        h('button', { type: 'button', title: 'Entfernen', onclick: () => { sel.delete(id); drawList(); changed(); } }, '✕'))),
+      h('button', { type: 'button', class: 'chip-clear', onclick: () => { sel.clear(); drawList(); changed(); } }, 'Alle abwählen'));
+  }
+
+  function drawList() {
     const q = search.value.trim().toLowerCase();
     const items = sources.filter(s => !q || s.name.toLowerCase().includes(q));
-    // ausgewählte zuerst
-    items.sort((a, b) => (sel.has(b.id) - sel.has(a.id)));
+    if (!items.length) return clear(list, h('div', { class: 'muted pad small' }, 'Keine Playlist gefunden.'));
     clear(list, items.map(s => {
       const on = sel.has(s.id);
-      const cb = h('input', { type: 'checkbox', checked: on, onchange: () => {
-        if (cb.checked) sel.set(s.id, 50); else sel.delete(s.id);
-        render(); changed();
-      } });
-      const row = h('label', { class: 'pick' + (on ? ' on' : '') }, cb, cover(s.img, 32),
+      const row = h('div', { class: 'pick' + (on ? ' on' : ''), role: 'checkbox', 'aria-checked': String(on), tabindex: 0 },
+        h('span', { class: 'tick' }, on ? '✓' : ''),
+        cover(s.img, 36),
         h('div', { class: 'grow ellipsis' },
           h('div', { class: 'ellipsis' }, s.name),
-          h('div', { class: 'muted small' }, s.total != null ? `${s.total} Songs` : '', s.own || s.liked ? '' : ` · von ${s.ownerName}`)));
+          h('div', { class: 'muted small' }, s.total != null ? `${s.total} Songs` : (s.hint || ''))));
+      const flip = () => { toggle(s.id, !sel.has(s.id)); drawList(); changed(); };
+      row.addEventListener('click', e => { if (!e.target.closest('.wbox')) flip(); });
+      row.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); flip(); } });
       if (on && showWeights) {
-        const num = h('span', { class: 'wval' }, `${sel.get(s.id)}`);
-        const range = h('input', { type: 'range', min: 1, max: 100, value: sel.get(s.id), class: 'weight',
-          onclick: e => e.stopPropagation(),
-          oninput: () => { sel.set(s.id, +range.value); num.textContent = range.value; updatePercents(); } });
-        row.append(h('div', { class: 'wbox', onclick: e => e.preventDefault() }, range, num));
+        const range = h('input', { type: 'range', min: 1, max: 100, value: sel.get(s.id),
+          oninput: () => { sel.set(s.id, +range.value); drawChips(); } });
+        row.append(h('div', { class: 'wbox' }, h('span', { class: 'muted small' }, 'Anteil'), range));
       }
       return row;
     }));
-    updatePercents();
   }
-  function updatePercents() {
-    if (!showWeights) return;
-    const total = [...sel.values()].reduce((a, b) => a + b, 0) || 1;
-    for (const row of list.querySelectorAll('.pick.on')) {
-      const num = row.querySelector('.wval');
-      const range = row.querySelector('.weight');
-      if (num && range) num.textContent = `${pct(+range.value, total)} %`;
-    }
-  }
-  const el = h('div', { class: 'picker' },
-    h('div', { class: 'row' }, search, count),
-    list);
-  render(); changed();
+
+  const el = h('div', { class: 'picker' }, chips, search, list);
+  drawList();
+  drawChips();
   return {
     el,
     get: () => [...sel.entries()].map(([id, w]) => ({ id, w })),
     ids: () => [...sel.keys()],
-    setWeights(v) { showWeights = v; render(); },
-    selectAll(v) { if (v) sources.forEach(s => sel.has(s.id) || sel.set(s.id, 50)); else sel.clear(); render(); changed(); },
+    set(items) { sel.clear(); items.forEach(s => byId.has(s.id) && sel.set(s.id, s.w ?? 50)); search.value = ''; drawList(); drawChips(); },
+    setWeights(v) { showWeights = v; drawList(); drawChips(); },
   };
-}
-
-export function bars(entries, { max, fmt = v => v, onClick } = {}) {
-  const m = max ?? Math.max(1, ...entries.map(e => e[1]));
-  return h('div', { class: 'bars' }, entries.map(([label, v]) =>
-    h('div', { class: 'barrow' + (onClick ? ' click' : ''), onclick: onClick ? () => onClick(label) : null },
-      h('span', { class: 'blabel' }, label),
-      h('div', { class: 'btrack' }, h('div', { class: 'bfill', style: { width: `${(v / m) * 100}%` } })),
-      h('span', { class: 'bval' }, fmt(v)))));
 }
 
 export const card = (...children) => h('div', { class: 'card' }, ...children);

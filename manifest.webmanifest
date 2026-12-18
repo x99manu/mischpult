@@ -1,7 +1,7 @@
 {
   "name": "Mischpult",
   "short_name": "Mischpult",
-  "description": "Mehrere Spotify-Playlists zusammen mischen, plus Statistiken, Quiz und mehr.",
+  "description": "Song-Quiz und Playlist-Mixer für Spotify.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

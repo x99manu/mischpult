@@ -7,7 +7,7 @@ const SCOPES = [
   'playlist-read-private', 'playlist-read-collaborative',
   'playlist-modify-private', 'playlist-modify-public',
   'user-library-read', 'user-library-modify',
-  'user-top-read', 'user-read-recently-played', 'user-follow-read',
+  'user-top-read', 'user-read-recently-played',
   'user-read-playback-state', 'user-modify-playback-state', 'user-read-currently-playing',
 ].join(' ');
 
@@ -15,7 +15,9 @@ const LS = { cid: 'mp_client_id', tok: 'mp_token', ver: 'mp_verifier', state: 'm
 
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 export const redirectUri = () => location.origin + location.pathname;
-export const getClientId = () => localStorage.getItem(LS.cid) || '';
+// Client ID der eigenen Spotify-App (öffentlich, kein Geheimnis). Damit klappt die Anmeldung auf jedem Gerät ohne Eingabe.
+export const DEFAULT_CLIENT_ID = '589e4d60ef98442081197f0c59744980';
+export const getClientId = () => localStorage.getItem(LS.cid) || DEFAULT_CLIENT_ID;
 export const setClientId = id => localStorage.setItem(LS.cid, id.trim());
 
 function randomString(len) {

@@ -204,5 +204,3 @@ export async function unfollowPlaylist(id) {
   invalidatePlaylists();
 }
 
-export const albumsByIds = ids => api('/albums', { query: { ids: ids.join(','), market: 'from_token' } }).then(r => r?.albums || []);
-export const artistsByIds = ids => api('/artists', { query: { ids: ids.join(',') } }).then(r => r?.artists || []);
