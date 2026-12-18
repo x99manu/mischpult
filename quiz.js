@@ -247,17 +247,22 @@ function game(root, s, allTracks, device) {
         await play({ uris: [t.uri], position_ms: start }, { device, shuffleOff: false });
       } catch (e) { wave.classList.remove('on'); note.textContent = ''; showError(e); return; }
       // warten, bis der Song wirklich läuft, damit auch 1 Sekunde genau 1 Sekunde ist
+      // höchstens ~12 Abfragen, damit Spotify nicht bremst
       let offset = 0;
-      const until = Date.now() + 5000;
-      while (Date.now() < until) {
-        if (my !== token) return;
-        const st = await currentlyPlaying().catch(() => null);
+      let confirmed = false;
+      const sent = Date.now();
+      await sleep(250);
+      for (let i = 0; i < 12 && my === token; i++) {
+        let st;
+        try { st = await currentlyPlaying(); } catch { break; }
         if (st?.is_playing && (st.item?.id === t.id || st.item?.name === t.name)) {
           offset = Math.max(0, (st.progress_ms ?? start) - start);
+          confirmed = true;
           break;
         }
-        await sleep(120);
+        await sleep(300);
       }
+      if (!confirmed) offset = Math.max(0, Date.now() - sent - 700); // Schätzung, falls Spotify nicht antwortet
       if (my !== token) return;
       if (!t0) { t0 = Date.now() - offset; startCountdown(); }
       pauseTimer = setTimeout(() => {

@@ -209,3 +209,7 @@ input.typed { width: 100%; font-size: 1.15rem; padding: 14px; margin-top: 18px; 
 .toast.error { border-color: var(--bad); }
 .toast.success { border-color: var(--good); }
 .toast.out { opacity: 0; }
+
+.loading { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 60px 20px; text-align: center; }
+.spinner { width: 36px; height: 36px; border-radius: 50%; border: 3px solid var(--bg3); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

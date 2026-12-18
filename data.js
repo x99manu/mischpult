@@ -72,7 +72,17 @@ let likedTotal = null;
 
 export async function getPlaylists(force = false) {
   if (playlistsCache && !force) return playlistsCache;
-  const items = await paginate('/me/playlists', { limit: 50 });
+  const cacheKey = 'playlists:' + (me?.id || '');
+  const cached = await idbGet(cacheKey);
+  if (!force && cached && Date.now() - cached.t < 5 * 60_000) return (playlistsCache = cached.v);
+  let items;
+  try {
+    items = await paginate('/me/playlists', { limit: 50 });
+  } catch (e) {
+    // Bei Spotify-Sperre lieber die zuletzt bekannte Liste zeigen als gar nichts
+    if (cached && !e.auth) return (playlistsCache = cached.v);
+    throw e;
+  }
   playlistsCache = items.filter(Boolean).map(p => ({
     id: p.id,
     name: p.name,
@@ -86,6 +96,7 @@ export async function getPlaylists(force = false) {
     desc: decodeHtml(p.description || ''),
     uri: p.uri,
   }));
+  idbSet(cacheKey, { t: Date.now(), v: playlistsCache });
   return playlistsCache;
 }
 export const invalidatePlaylists = () => { playlistsCache = null; };
@@ -94,7 +105,7 @@ export const invalidatePlaylists = () => { playlistsCache = null; };
 export async function getSources({ ownOnly = false, includeLiked = true, includeMixes = false } = {}) {
   const pls = await getPlaylists();
   if (likedTotal == null && includeLiked) {
-    likedTotal = (await api('/me/tracks', { query: { limit: 1 } }).catch(() => null))?.total ?? 0;
+    likedTotal = (await api('/me/tracks', { query: { limit: 1 } }).catch(() => null))?.total ?? null;
   }
   const list = pls.filter(p => (includeMixes || !p.desc.includes(MIX_TAG)) && (!ownOnly || p.own || p.collab));
   return includeLiked

@@ -70,18 +70,27 @@ async function route() {
   const page = PAGES.find(p => p.id === id) || PAGES[0];
   document.querySelectorAll('.nav a').forEach(a => a.classList.toggle('active', a.dataset.id === page.id));
   currentMod?.leave?.();
-  clear(main, h('div', { class: 'muted pad' }, 'Lädt…'));
+  clear(main, h('div', { class: 'loading' }, h('div', { class: 'spinner' }), h('div', { class: 'muted', id: 'loadmsg' }, 'Lädt deine Playlists…')));
   try {
     const mod = await page.load();
     currentMod = mod;
-    clear(main);
     await mod.render(main);
   } catch (e) {
     if (e.auth) return loginScreen('Deine Anmeldung ist abgelaufen. Bitte neu anmelden.');
-    showError(e);
+    clear(main, h('div', { class: 'card', style: { textAlign: 'center' } },
+      h('div', { style: { fontSize: '2.5rem' } }, e.status === 429 ? '⏳' : '😕'),
+      h('h3', null, e.status === 429 ? 'Spotify macht gerade eine Pause' : 'Das hat nicht geklappt'),
+      h('p', { class: 'muted' }, e.message),
+      h('button', { class: 'btn primary', onclick: route }, 'Nochmal versuchen')));
   }
 }
 window.addEventListener('hashchange', () => main && route());
+let rlShown = 0;
+window.addEventListener('mp-ratelimit', () => {
+  const msg = document.getElementById('loadmsg');
+  if (msg) msg.textContent = 'Spotify bremst gerade (zu viele Anfragen). Mischpult wartet kurz und versucht es weiter…';
+  else if (Date.now() - rlShown > 20_000) { rlShown = Date.now(); toast('⏳ Spotify bremst gerade, einen Moment…'); }
+});
 window.addEventListener('unhandledrejection', e => { if (e.reason?.auth) loginScreen('Bitte neu anmelden.'); });
 
 async function start() {

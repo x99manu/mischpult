@@ -126,7 +126,7 @@ export async function api(path, { method = 'GET', body, query } = {}) {
     for (const [k, v] of Object.entries(query)) if (v != null && v !== '') u.searchParams.set(k, v);
     url = u.toString();
   }
-  for (let attempt = 0; attempt < 6; attempt++) {
+  for (let attempt = 0; attempt < 5; attempt++) {
     const token = await getToken();
     const r = await fetch(url, {
       method,
@@ -135,7 +135,8 @@ export async function api(path, { method = 'GET', body, query } = {}) {
     });
     if (r.status === 429) {
       const wait = Number(r.headers.get('Retry-After')) || 2 ** attempt;
-      await sleep(Math.min(wait, 30) * 1000 + 250);
+      window.dispatchEvent(new CustomEvent('mp-ratelimit', { detail: { attempt } }));
+      await sleep(Math.min(wait, 20) * 1000 + 250);
       continue;
     }
     if (r.status === 401 && attempt === 0) { await refresh(); continue; }
@@ -151,7 +152,7 @@ export async function api(path, { method = 'GET', body, query } = {}) {
     }
     return j;
   }
-  throw new Error('Spotify ist gerade überlastet. Bitte gleich noch einmal versuchen.');
+  throw Object.assign(new Error('Spotify bremst gerade, weil zu viele Anfragen kamen. Warte ein paar Minuten und versuch es dann noch einmal.'), { status: 429 });
 }
 
 // Lädt alle Seiten einer Liste
