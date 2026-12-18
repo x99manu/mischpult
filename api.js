@@ -16,7 +16,7 @@ const LS = { cid: 'mp_client_id', tok: 'mp_token', ver: 'mp_verifier', state: 'm
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 export const redirectUri = () => location.origin + location.pathname;
 // Client ID der eigenen Spotify-App (öffentlich, kein Geheimnis). Damit klappt die Anmeldung auf jedem Gerät ohne Eingabe.
-export const DEFAULT_CLIENT_ID = '589e4d60ef98442081197f0c59744980';
+export const DEFAULT_CLIENT_ID = '4d3a093b866b445c90684dc5317389b6';
 export const getClientId = () => localStorage.getItem(LS.cid) || DEFAULT_CLIENT_ID;
 export const setClientId = id => localStorage.setItem(LS.cid, id.trim());
 
@@ -31,8 +31,15 @@ async function challengeFor(verifier) {
     .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-const loadTok = () => { try { return JSON.parse(localStorage.getItem(LS.tok)); } catch { return null; } };
-const saveTok = t => localStorage.setItem(LS.tok, JSON.stringify(t));
+// Anmeldungen gelten nur für die Client ID, mit der sie entstanden sind
+const loadTok = () => {
+  try {
+    const t = JSON.parse(localStorage.getItem(LS.tok));
+    if (t && t.cid !== getClientId()) { localStorage.removeItem(LS.tok); return null; }
+    return t;
+  } catch { return null; }
+};
+const saveTok = t => localStorage.setItem(LS.tok, JSON.stringify({ ...t, cid: getClientId() }));
 export const isLoggedIn = () => !!loadTok()?.refresh;
 export function logout() { localStorage.removeItem(LS.tok); }
 

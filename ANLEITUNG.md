@@ -56,4 +56,4 @@ Gespeicherte Mixe sind Playlists in deinem Spotify-Konto. Deshalb siehst du sie 
 - **„Spotify ist gerade nicht offen“**: Spotify-App öffnen, kurz etwas abspielen, nochmal versuchen.
 - **„Dafür brauchst du Spotify Premium“**: Abspielen und das Quiz funktionieren nur mit Premium.
 - **Anmeldung klappt nicht**: Oben rechts auf dein Profilbild → „Abmelden“, dann neu anmelden.
-- Spotify-App-Einstellungen: https://developer.spotify.com/dashboard → App „Mischpult“. Die Client ID ist dort `589e4d60ef98442081197f0c59744980`.
+- Spotify-App-Einstellungen: https://developer.spotify.com/dashboard → App „Spoofun“. Die Client ID ist dort `4d3a093b866b445c90684dc5317389b6`.
